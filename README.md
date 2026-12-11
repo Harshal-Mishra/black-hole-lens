@@ -4,6 +4,8 @@
 
 A black hole ray-traced live in your browser. For every pixel, the GPU sends a light ray backwards from your eye and steps it through curved spacetime. Wherever that ray ends up (the horizon, the glowing accretion disk, or the sky) decides the pixel's colour. Nothing is faked with a distortion effect.
 
+![Demo: orbit, gravity switch, photo lensing, descent to the horizon](screenshots/demo.gif)
+
 ![Black hole with lensed accretion disk](screenshots/black-hole.jpg)
 
 ## Things to try

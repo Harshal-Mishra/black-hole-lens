@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Black Hole Lens</title>
+<meta name="claude:search" content="A real-time ray-traced Schwarzschild black hole in the browser. Orbit it, descend toward the event horizon and watch light bend: a glowing accretion disk with Doppler beaming and gravitational redshift, a photon ring, and a starfield, coordinate grid or your own photo lensed around the shadow. Live readouts give horizon size, time dilation, tidal stretch and orbit periods for a stellar black hole, Sagittarius A* or M87*. Like a general-relativity movie render, but interactive.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning tool, hushed and astronomical
+   IDEA an observatory window onto one black hole: the view itself is computed, ray by ray, through curved spacetime
+   PICTURE the live GPU-rendered black hole with its lensed disk, filling the left of the first screen
+   COLOUR near-black space #060608, ink #f2efe9, hot-disk white #ffd8a8 for marks, cool #9db8ff for light paths
+   TYPE Instrument Serif for headings and big figures + Inter for text
+   LAYOUT laptop: title strip, view 1fr | controls 380px, then light-path diagram | time-dilation chart; phone: stacked */
+:root{color-scheme:dark;--bg:#060608;--ink:#f2efe9;--mute:#a8a4ae;--panel:#111015;--edge:#27252d;--hot:#ffd8a8;--cool:#9db8ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(18px,2.6vw,36px);padding-left:max(4vw,16px);padding-right:max(4vw,16px);max-width:1480px;margin-inline:auto}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 32px;padding-bottom:14px}
+h1{font:400 clamp(38px,5vw,52px)/1.05 "Instrument Serif",Georgia,serif;letter-spacing:-.01em;margin:0}
+.lede{margin:0;color:var(--mute);max-width:66ch}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;padding-top:0}
+#stage{position:relative;height:min(76vh,800px);min-height:440px;border:1px solid var(--edge);border-radius:14px;overflow:hidden;background:#000;touch-action:none;cursor:grab}
+#stage:active{cursor:grabbing}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tag{position:absolute;left:18px;top:12px;pointer-events:none;text-shadow:0 1px 6px #000}
+.tag .nm{font:400 34px/1.1 "Instrument Serif",serif}
+.tag .lg{font-size:14px;color:#cfcbd4}
+.hint{position:absolute;right:14px;bottom:10px;font-size:13px;color:#b9b5bf;pointer-events:none;text-shadow:0 1px 6px #000}
+.drop{position:absolute;inset:0;display:none;place-items:center;background:rgba(6,6,8,.7);font:400 30px "Instrument Serif",serif;pointer-events:none}
+#stage.dragging .drop{display:grid}
+.err{position:absolute;inset:0;display:none;place-items:center;padding:24px;text-align:center;color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin-top:12px}
+button{font:inherit;font-size:15px;color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:10px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:#4a4756}
+button[aria-pressed=true],.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.big{background:var(--hot);color:#140c04;border-color:var(--hot);font-weight:600}
+button:focus-visible,input:focus-visible,#stage:focus-visible{outline:2px solid var(--cool);outline-offset:2px}
+.panel{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start}
+.grp{display:flex;flex-direction:column;gap:8px}
+.grp>span{font-size:13px;color:var(--mute)}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{padding:0 12px;font-size:14px}
+.rng{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;font-size:14px;color:var(--mute)}
+.rng input{grid-column:1/-1;width:100%;accent-color:var(--hot);height:28px}
+.rng output{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px;margin:0}
+.figs div{border-top:1px solid var(--edge);padding-top:8px}
+.figs dt{font-size:13px;color:var(--mute)}
+.figs dd{margin:0;font-size:19px;font-weight:500;font-variant-numeric:tabular-nums;line-height:1.3}
+.figs dd small{display:block;font-size:13px;color:var(--mute);font-weight:400}
+.big-fig{font:400 44px/1 "Instrument Serif",serif}
+.big-fig small{display:block;font:14px/1.4 Inter,sans-serif;color:var(--mute);margin-top:6px}
+.lower{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;padding-top:0}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:18px;display:flex;flex-direction:column}
+h2{font:400 30px/1.1 "Instrument Serif",serif;margin:0 0 4px}
+.sub,.cap{color:var(--mute);margin:0;font-size:15px}
+.fig{position:relative;flex:1;min-height:300px;margin:10px 0}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:13px Inter,sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.how h2{margin-bottom:14px}
+.cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
+.cols h3{font:600 16px/1.3 Inter,sans-serif;margin:0 0 6px}
+.cols p{margin:0;font-size:15px;color:var(--mute)}
+.cols i{font-family:"Instrument Serif",serif;font-size:18px;color:var(--ink)}
+.foot{color:var(--mute);font-size:14px;border-top:1px solid var(--edge);padding-block:18px 28px}
+@media(max-width:1060px){.main{grid-template-columns:minmax(0,1fr) 340px}.cols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:820px){.main,.lower{grid-template-columns:minmax(0,1fr)}#stage{height:62vh;min-height:340px}}
+@media(max-width:600px){.cols{grid-template-columns:minmax(0,1fr)}.hint{display:none}.tag .nm{font-size:28px}}
+</style></head><body>
+<header class="band top">
+  <h1>Black Hole Lens</h1>
+  <p class="lede">A black hole rendered live by tracing every pixel's light ray backwards through curved spacetime. Fly around it, sink toward the horizon, or drop in your own photo and watch gravity wrap it around the shadow.</p>
+</header>
+<main class="band main">
+  <section>
+    <div id="stage" tabindex="0" aria-label="Live black hole view. Drag or use arrow keys to orbit.">
+      <canvas id="gl"></canvas>
+      <div class="tag"><div class="nm" id="tagName">Sagittarius A*</div><div class="lg" id="tagSub"></div></div>
+      <div class="hint">Drag to orbit · drop a photo anywhere here</div>
+      <div class="drop">Drop to lens this photo</div>
+      <div class="err" id="err">This view needs WebGL, which this browser or device has turned off.</div>
+    </div>
+    <div class="bar">
+      <button class="big" id="dive">Descend to the horizon</button>
+      <button id="spin" aria-pressed="true">Disk spinning</button>
+      <button id="shot">Save image</button>
+      <span class="sub" id="fps"></span>
+    </div>
+  </section>
+  <aside class="panel">
+    <div class="grp"><span>Which black hole</span><div class="seg" id="mass"></div></div>
+    <label class="rng">Your distance from the centre <output id="dOut"></output><input id="dist" type="range" min="0" max="1000" step="1"></label>
+    <div class="grp"><span>Behind it</span><div class="seg" id="bg"><button data-v="0" class="on">Stars</button><button data-v="1">Grid</button><button data-v="2">Your photo</button></div><input type="file" id="file" accept="image/*" hidden></div>
+    <div class="grp"><span>Physics switches</span><div class="seg"><button id="grav" aria-pressed="true">Light bends</button><button id="dop" aria-pressed="true">Doppler + redshift</button><button id="disk" aria-pressed="true">Accretion disk</button></div></div>
+    <label class="rng">Hottest disk gas <output id="tOut"></output><input id="temp" type="range" min="3000" max="20000" step="100" value="4400"></label>
+    <label class="rng">Disk reaches out to <output id="rOut"></output><input id="rout" type="range" min="6" max="30" step="0.5" value="12"></label>
+    <div class="big-fig" id="dil"></div>
+    <dl class="figs" id="figs"></dl>
+  </aside>
+</main>
+<section class="band lower">
+  <div class="card"><h2>How light bends near it</h2><p class="sub">Light rays arriving from the left, traced with the same equation the view uses. Rays aimed inside 2.6 r<sub>s</sub> fall in, which is why the shadow is bigger than the horizon.</p><div class="fig"><svg id="fan" aria-label="Light rays bending around the black hole"></svg></div></div>
+  <div class="card"><h2>Time runs slow down there</h2><p class="sub">How many hours pass far away for each hour you spend hovering at distance r.</p><div class="fig"><svg id="tdil" aria-label="Time dilation against distance"></svg></div><p class="cap" id="tcap"></p></div>
+</section>
+<section class="band how">
+  <h2>How the picture is made</h2>
+  <div class="cols">
+    <div><h3>Every pixel is a light ray</h3><p>For each pixel the GPU sends a ray backwards from your eye and steps it through Schwarzschild spacetime with <i>x″ = −(3/2) h² x / r⁵</i> (units of r<sub>s</sub>). That reproduces Einstein's light bending exactly: rays with impact parameter below <i>3√3/2 r<sub>s</sub></i> are captured.</p></div>
+    <div><h3>Where it lands decides the colour</h3><p>Rays that reach the horizon are black. Rays that cross the disk plane between 3 r<sub>s</sub> (the innermost stable orbit) and the outer edge pick up glowing gas. Rays that escape show the stars, grid or your photo in whatever direction they finally leave.</p></div>
+    <div><h3>Hot gas, really coloured</h3><p>Disk temperature follows <i>T ∝ [(1 − √(3/r)) / r³]<sup>¼</sup></i>. Each ray's shift <i>g = 1 / [uᵗ (1 − Ωλ)]</i> combines Doppler and gravitational redshift. A blackbody seen with shift g is a blackbody at <i>gT</i>, so the colour is exact, not tinted.</p></div>
+    <div><h3>Seen by someone hovering</h3><p>Your view is that of an observer holding still at distance r, so incoming rays are corrected for the local frame. Inside 1.5 r<sub>s</sub> the shadow fills more than half the sky, and the light you receive is blueshifted by <i>1/√(1 − r<sub>s</sub>/r)</i>.</p></div>
+  </div>
+</section>
+<footer class="band foot">Non-rotating (Schwarzschild) black hole with a thin, opaque Shakura–Sunyaev disk. Masses: Sagittarius A* 4.3 million and M87* 6.5 billion solar masses; real ones spin, which would make the shadow slightly lopsided. Star field and grid are on the far sky; your photo sits on a screen far behind the hole. Nothing you load leaves your device.</footer>
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 uRes;uniform vec3 uCam,uR,uU,uF;uniform float uTan,uTime,uRout,uTmax,uNorm,uGrav,uDop,uDisk,uBg,uAsp,uPH,uSpin;
+uniform sampler2D uPhoto;
+float h3(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
+            mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
+vec3 bb(float T){vec3 l=vec3(.61,.55,.465);vec3 x=min(14388./(l*T),vec3(80.));return 1./(l*l*l*l*l*(exp(x)-1.));}
+vec3 stars(vec3 d){vec3 c=vec3(0.);
+ for(int L=0;L<2;L++){float sc=L==0?55.:140.;vec3 p=d*sc;vec3 ce=floor(p);float hh=h3(ce+float(L)*13.);
+  if(hh>(L==0?.955:.88)){vec3 sp=ce+.3+.4*vec3(h3(ce+1.7),h3(ce+3.1),h3(ce+5.3));float dd=length(p-sp);float b=pow(h3(ce+9.1),4.)*(L==0?4.:.9)+.08;
+   vec3 tint=mix(vec3(1.,.8,.6),vec3(.7,.82,1.),h3(ce+4.4));c+=tint*b*exp(-dd*dd*(L==0?70.:90.));}}
+ float band=exp(-pow(dot(d,normalize(vec3(.35,1.,.15))),2.)*10.);
+ float n=n3(d*3.)*.55+n3(d*7.)*.3+n3(d*16.)*.15;
+ c+=band*n*n*n*vec3(.55,.45,.6)*.09+vec3(.002,.002,.004);return c;}
+vec3 grid(vec3 d){float lat=asin(clamp(d.y,-1.,1.)),lon=atan(d.z,d.x);vec2 g=vec2(lon,lat)/.17453;vec2 f=abs(fract(g)-.5);
+ float ln=smoothstep(.44,.5,max(f.x,f.y));float ch=mod(floor(g.x)+floor(g.y),2.);
+ vec3 base=lat>0.?mix(vec3(.05,.07,.14),vec3(.09,.12,.22),ch):mix(vec3(.14,.07,.04),vec3(.22,.12,.06),ch);
+ return base+ln*vec3(.45,.5,.6);}
+vec3 photo(vec3 d){vec3 s=stars(d)*.7;float z=dot(d,uF);if(z<=0.)return s;
+ vec2 p=vec2(dot(d,uR),dot(d,uU))/z;vec2 uv=vec2(p.x/(uPH*uAsp),p.y/uPH)*.5+.5;
+ if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)return s;return pow(texture2D(uPhoto,vec2(uv.x,1.-uv.y)).rgb,vec3(2.2))*.9;}
+vec3 sky(vec3 d){if(uBg<.5)return stars(d);if(uBg<1.5)return grid(d);return photo(d);}
+vec3 acc(vec3 p,float h2){float r2=dot(p,p);return -1.5*h2*p/(r2*r2*sqrt(r2));}
+void main(){
+ vec2 q=(gl_FragCoord.xy-.5*uRes)/uRes.y;
+ vec3 d=normalize(uF+(q.x*uR+q.y*uU)*2.*uTan);
+ vec3 x=uCam;float rc=length(x);vec3 rh=x/rc;float c=dot(d,rh);float sq=sqrt(max(1.-1./rc,1e-4));
+ vec3 v=uGrav>.5?(d-c*rh)+c*sq*rh:d;
+ vec3 Lv=cross(x,v);float h2=dot(Lv,Lv)*uGrav;
+ float sa=length(d-c*rh);float b=uGrav>.5?rc*sa/sq:rc*sa;float lam=dot(Lv,Lv)>1e-12?-b*Lv.y/length(Lv):0.;
+ float camG=uGrav>.5?1./sq:1.;
+ vec3 col=vec3(0.);float tr=1.;bool esc=false;
+ for(int i=0;i<320;i++){
+  float r=length(x);
+  if(r<1.)break;
+  if(r>400.&&dot(x,v)>0.){esc=true;break;}
+  float dt=.08*r/length(v);
+  vec3 a1=acc(x,h2),v1=v;
+  vec3 a2=acc(x+v1*dt*.5,h2),v2=v+a1*dt*.5;
+  vec3 a3=acc(x+v2*dt*.5,h2),v3=v+a2*dt*.5;
+  vec3 a4=acc(x+v3*dt,h2),v4=v+a3*dt;
+  vec3 xn=x+dt/6.*(v1+2.*v2+2.*v3+v4);vec3 vn=v+dt/6.*(a1+2.*a2+2.*a3+a4);
+  if(uDisk>.5&&x.y*xn.y<0.){float t=x.y/(x.y-xn.y);vec3 xc=mix(x,xn,t);float rr=length(xc.xz);
+   if(rr>3.&&rr<uRout){
+    float Om=sqrt(.5/(rr*rr*rr));
+    float F=(1.-sqrt(3./rr))/(rr*rr*rr);float T=uTmax*pow(max(F,0.)/.0020985,.25);
+    float g=uDop>.5?camG*sqrt(1.-1.5/rr)/(1.-Om*lam):1.;
+    float ph=atan(xc.z,xc.x)+Om*uTime*uSpin+log(rr)*1.6;
+    vec3 np=vec3(cos(ph),sin(ph),log(rr)*2.2);
+    float n=n3(np*2.5)*.55+n3(np*6.)*.3+n3(np*13.)*.15;
+    float edge=smoothstep(uRout,uRout*.72,rr)*smoothstep(3.,3.25,rr);
+    float a=clamp(edge*(.62+.55*n),0.,1.);
+    vec3 em=bb(g*T)*uNorm*.95*(.3+1.3*n*n);
+    col+=tr*a*em;tr*=1.-a;if(tr<.01)break;}}
+  x=xn;v=vn;
+ }
+ if(esc)col+=tr*sky(normalize(v));
+ float lu=dot(col,vec3(.2126,.7152,.0722));col=max(mix(vec3(lu),col,1.35),0.);
+ col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);
+ gl_FragColor=vec4(pow(clamp(col,0.,1.),vec3(1./2.2)),1.);
+}
+</script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const C=299792458,RS_SUN=2953.25,AU=1.496e11,G0=9.81;
+const MASSES=[['Stellar, 10 M☉',10,'A stellar black hole'],['Sagittarius A*',4.3e6,'Sagittarius A*'],['M87*',6.5e9,'M87*']];
+const st={m:1,r:24,yaw:.0,pitch:.13,bg:0,grav:1,dop:1,disk:1,spin:!matchMedia('(prefers-reduced-motion: reduce)').matches,T:4400,rout:12,diving:0,photo:null,asp:1.5};
+const R_MIN=1.03,R_MAX=80,toS=r=>Math.round(1000*Math.log(r/R_MIN)/Math.log(R_MAX/R_MIN)),fromS=s=>R_MIN*Math.pow(R_MAX/R_MIN,s/1000);
+/* ---------- WebGL ---------- */
+const cv=$('#gl'),stage=$('#stage');
+const gl=cv.getContext('webgl',{antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+let prog=null,U={},tex=null;
+function fail(msg){$('#err').style.display='grid';if(msg)$('#err').textContent=msg;}
+if(!gl)fail();
+else{
+ const vs='attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+ const mk=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh));return sh;};
+ try{prog=gl.createProgram();gl.attachShader(prog,mk(gl.VERTEX_SHADER,vs));gl.attachShader(prog,mk(gl.FRAGMENT_SHADER,$('#fs').textContent));gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog));}catch(e){console.error(e);fail('Shader error: '+e.message);prog=null;}
+ if(prog){gl.useProgram(prog);const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  ['uRes','uCam','uR','uU','uF','uTan','uTime','uRout','uTmax','uNorm','uGrav','uDop','uDisk','uBg','uAsp','uPH','uSpin','uPhoto'].forEach(n=>U[n]=gl.getUniformLocation(prog,n));
+  tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+  [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);}
+}
+let scale=.7,W=1,H=1;
+function size(){const r=stage.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2)*scale;W=Math.max(2,Math.round(r.width*d));H=Math.max(2,Math.round(r.height*d));if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H;}}
+const ro=new ResizeObserver(size);ro.observe(stage);size();
+const bbG=T=>{const l=.55,x=Math.min(14388/(l*T),80);return 1/(l**5*(Math.exp(x)-1));};
+const norm=(a)=>{const l=Math.hypot(...a);return a.map(v=>v/l);},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+function camera(){const cp=Math.cos(st.pitch),cam=[st.r*cp*Math.sin(st.yaw),st.r*Math.sin(st.pitch),st.r*cp*Math.cos(st.yaw)];
+ const F=norm(cam.map(v=>-v)),R=norm(cross(F,[0,1,0])),Up=cross(R,F);return {cam,F,R,Up};}
+let t0=performance.now(),last=t0,tDisk=0,frames=0,acc=0;
+function draw(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+ if(st.spin)tDisk+=dt*6;
+ if(st.diving){const target=st.diving>0?R_MIN+.02:24;const k=Math.min(1,dt*.35);st.r=Math.exp(Math.log(st.r)+(Math.log(target)-Math.log(st.r))*k);
+  if(Math.abs(Math.log(st.r/target))<.004){st.r=target;st.diving=0;$('#dive').textContent=st.r<2?'Fly back out':'Descend to the horizon';}
+  $('#dist').value=toS(st.r);readouts();}
+ if(prog){const c=camera();
+  gl.viewport(0,0,W,H);gl.uniform2f(U.uRes,W,H);gl.uniform3fv(U.uCam,c.cam);gl.uniform3fv(U.uR,c.R);gl.uniform3fv(U.uU,c.Up);gl.uniform3fv(U.uF,c.F);
+  gl.uniform1f(U.uTan,Math.tan(28*Math.PI/180));gl.uniform1f(U.uTime,tDisk);gl.uniform1f(U.uRout,st.rout);gl.uniform1f(U.uTmax,st.T);gl.uniform1f(U.uNorm,1/bbG(st.T));
+  gl.uniform1f(U.uGrav,st.grav);gl.uniform1f(U.uDop,st.dop);gl.uniform1f(U.uDisk,st.disk);gl.uniform1f(U.uBg,st.bg);gl.uniform1f(U.uAsp,st.asp);gl.uniform1f(U.uPH,.42);gl.uniform1f(U.uSpin,1);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(U.uPhoto,0);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  frames++;acc+=dt;if(frames===30){const ms=acc/30*1000;frames=0;acc=0;
+   if(ms>40&&scale>.3){scale*=.85;size();}else if(ms<20&&scale<1){scale=Math.min(1,scale*1.1);size();}
+   $('#fps').textContent=`${Math.round(1000/ms)} fps · ${W}×${H} rays per frame`;}}
+ requestAnimationFrame(draw);}
+/* ---------- readouts ---------- */
+const fmtLen=m=>m<1e3?m.toFixed(0)+' m':m<1e8?(m/1e3).toLocaleString('en',{maximumSignificantDigits:3})+' km':(m/AU).toLocaleString('en',{maximumSignificantDigits:3})+' AU';
+const fmtT=s=>s<1e-3?(s*1e6).toPrecision(3)+' µs':s<1?(s*1e3).toPrecision(3)+' ms':s<120?s.toPrecision(3)+' s':s<7200?(s/60).toPrecision(3)+' min':s<172800?(s/3600).toPrecision(3)+' h':s<6e7?(s/86400).toPrecision(3)+' days':(s/3.156e7).toPrecision(3)+' years';
+const sup=n=>String(n).split('').map(c=>'⁰¹²³⁴⁵⁶⁷⁸⁹'['0123456789'.indexOf(c)]||'⁻').join('');
+const sci=x=>{if(x>=.01&&x<1e4)return x.toPrecision(3);const e=Math.floor(Math.log10(x));return (x/10**e).toFixed(2)+'×10'+sup(e);};
+const fig=(t,v,s)=>`<div><dt>${t}</dt><dd>${v}<small>${s}</small></dd></div>`;
+function readouts(){const M=MASSES[st.m][1],rs=RS_SUN*M,r=st.r,f=1/Math.sqrt(1-1/r);
+ const sa=2.598076/r*Math.sqrt(1-1/r),al=r>=1.5?Math.asin(Math.min(1,sa)):Math.PI-Math.asin(Math.min(1,sa)),frac=(1-Math.cos(al))/2;
+ const tid=C*C*2/(rs*rs*r*r*r)/G0,vesc=1/Math.sqrt(r),Tisco=46.17*rs/C;
+ $('#dOut').textContent=`${r.toFixed(r<3?3:1)} rₛ · ${fmtLen(r*rs)}`;
+ $('#tagName').textContent=MASSES[st.m][2];$('#tagSub').textContent=`Hovering at ${r.toFixed(r<3?3:1)} rₛ · ${(2*al*180/Math.PI).toFixed(1)}° shadow`;
+ $('#dil').innerHTML=`1 hour here = ${f<10?f.toFixed(3):f.toFixed(1)} h<small>passes for someone far away. Light you send out arrives redshifted by z = ${sci(f-1)}.</small>`;
+ $('#figs').innerHTML=fig('Event horizon radius',fmtLen(rs),`rₛ = 2GM/c², ${sci(M)} M☉`)+fig('Shadow on your sky',(2*al*180/Math.PI).toFixed(1)+'° across',`${(frac*100).toFixed(frac<.01?2:1)}% of the whole sky`)+
+  fig('Escape speed here',(vesc*100).toFixed(1)+'% of c','c·√(rₛ/r)')+fig('Tidal stretch on you',sci(tid)+' g','head to feet, 2 m tall')+
+  fig('Innermost orbit (3 rₛ)',fmtT(Tisco),'one lap, seen from far')+fig('Photon sphere',fmtLen(1.5*rs),'light can orbit here, 1.5 rₛ');
+ const tc=tid>1e3?'At this distance tides would pull you apart.':tid>1?'You would feel the stretch.':'Tides here are gentle: a big enough black hole lets you cross the horizon unharmed.';
+ $('#tcap').textContent=tc;drawTd();}
+/* ---------- controls ---------- */
+$('#mass').innerHTML=MASSES.map((m,i)=>`<button data-i="${i}" class="${i===st.m?'on':''}">${m[0]}</button>`).join('');
+$('#mass').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.m=+b.dataset.i;[...$('#mass').children].forEach(x=>x.classList.toggle('on',x===b));readouts();});
+$('#dist').value=toS(st.r);$('#dist').addEventListener('input',e=>{st.r=fromS(+e.target.value);st.diving=0;$('#dive').textContent=st.r<2?'Fly back out':'Descend to the horizon';readouts();});
+$('#dive').addEventListener('click',()=>{st.diving=st.r<2?-1:1;$('#dive').textContent=st.diving>0?'Descending…':'Flying out…';});
+const tog=(id,k)=>$(id).addEventListener('click',()=>{st[k]=st[k]?0:1;$(id).setAttribute('aria-pressed',!!st[k]);});
+tog('#grav','grav');tog('#dop','dop');tog('#disk','disk');
+$('#spin').setAttribute('aria-pressed',st.spin);$('#spin').addEventListener('click',()=>{st.spin=!st.spin;$('#spin').setAttribute('aria-pressed',st.spin);});
+const setT=()=>{$('#tOut').textContent=st.T.toLocaleString('en')+' K';},setR=()=>{$('#rOut').textContent=st.rout+' rₛ';};
+$('#temp').addEventListener('input',e=>{st.T=+e.target.value;setT();});$('#rout').addEventListener('input',e=>{st.rout=+e.target.value;setR();});setT();setR();
+const setBg=v=>{st.bg=v;[...$('#bg').children].forEach(x=>x.classList.toggle('on',+x.dataset.v===v));};
+$('#bg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=+b.dataset.v;if(v===2&&!st.photo){$('#file').click();return;}setBg(v);if(v===2)$('#file').click();});
+function loadPhoto(file){if(!file||!file.type.startsWith('image/')||!tex)return;const url=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{const mx=2048,s=Math.min(1,mx/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c);
+  st.photo=true;st.asp=c.width/c.height;setBg(2);URL.revokeObjectURL(url);};im.src=url;}
+$('#file').addEventListener('change',e=>loadPhoto(e.target.files[0]));
+['dragenter','dragover'].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.add('dragging');}));
+['dragleave','drop'].forEach(t=>stage.addEventListener(t,e=>{e.preventDefault();stage.classList.remove('dragging');}));
+stage.addEventListener('drop',e=>loadPhoto(e.dataTransfer.files[0]));
+$('#shot').addEventListener('click',()=>{cv.toBlob(b=>{if(!b)return;const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='black-hole-lens.png';document.body.appendChild(a);a.click();a.remove();},'image/png');});
+const ptr=new Map();
+stage.addEventListener('pointerdown',e=>{stage.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);});
+stage.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p||ptr.size>1)return;st.yaw-=(e.clientX-p[0])*.006;st.pitch=Math.max(-1.45,Math.min(1.45,st.pitch+(e.clientY-p[1])*.006));ptr.set(e.pointerId,[e.clientX,e.clientY]);});
+const up=e=>ptr.delete(e.pointerId);stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+stage.addEventListener('keydown',e=>{const k=e.key;if(k==='ArrowLeft')st.yaw+=.08;else if(k==='ArrowRight')st.yaw-=.08;else if(k==='ArrowUp')st.pitch=Math.min(1.45,st.pitch+.08);else if(k==='ArrowDown')st.pitch=Math.max(-1.45,st.pitch-.08);else return;e.preventDefault();});
+/* ---------- light-path diagram ---------- */
+function ray2(b){let x=[-16,b],v=[1,0];const h2=b*b,pts=[x.slice()];
+ const ac=p=>{const r2=p[0]*p[0]+p[1]*p[1],r5=r2*r2*Math.sqrt(r2);return [-1.5*h2*p[0]/r5,-1.5*h2*p[1]/r5];};
+ for(let i=0;i<4000;i++){const r=Math.hypot(...x);if(r<1)return {pts,cap:true};if(r>24&&x[0]*v[0]+x[1]*v[1]>0)break;
+  const dt=.03*r/Math.hypot(...v),a1=ac(x),v1=v,a2=ac([x[0]+v1[0]*dt/2,x[1]+v1[1]*dt/2]),v2=[v[0]+a1[0]*dt/2,v[1]+a1[1]*dt/2],
+   a3=ac([x[0]+v2[0]*dt/2,x[1]+v2[1]*dt/2]),v3=[v[0]+a2[0]*dt/2,v[1]+a2[1]*dt/2],a4=ac([x[0]+v3[0]*dt,x[1]+v3[1]*dt]),v4=[v[0]+a3[0]*dt,v[1]+a3[1]*dt];
+  x=[x[0]+dt/6*(v1[0]+2*v2[0]+2*v3[0]+v4[0]),x[1]+dt/6*(v1[1]+2*v2[1]+2*v3[1]+v4[1])];v=[v[0]+dt/6*(a1[0]+2*a2[0]+2*a3[0]+a4[0]),v[1]+dt/6*(a1[1]+2*a2[1]+2*a3[1]+a4[1])];
+  if(i%2===0)pts.push(x.slice());}
+ pts.push(x.slice());return {pts,cap:false};}
+const BC=3*Math.sqrt(3)/2,RAYS=[...[.6,1.3,2,2.45,BC-.0004,BC+.0004,2.85,3.4,4.3,5.5,7].flatMap(b=>[b,-b])].map(b=>({b,...ray2(b)}));
+function drawFan(){const s=$('#fan'),Wd=s.clientWidth,Hd=s.clientHeight;if(!Wd)return;
+ const sc=Math.min(Wd/30,Hd/17),cx=Wd*.55,cy=Hd/2,X=x=>cx+x*sc,Y=y=>cy-y*sc;
+ let h=`<circle cx="${X(0)}" cy="${Y(0)}" r="${3*sc}" fill="none" stroke="#3a3744" stroke-dasharray="2 4"/><circle cx="${X(0)}" cy="${Y(0)}" r="${1.5*sc}" fill="none" stroke="#9db8ff" stroke-opacity=".7" stroke-dasharray="4 3"/>`;
+ RAYS.forEach(r=>{const crit=Math.abs(Math.abs(r.b)-BC)<.01;const d=r.pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join('');
+  h+=`<path d="${d}" fill="none" stroke="${crit?'#9db8ff':r.cap?'#5a5664':'#ffd8a8'}" stroke-width="${crit?1.8:1.3}" stroke-opacity="${r.cap?.8:.9}"/>`;});
+ h+=`<circle cx="${X(0)}" cy="${Y(0)}" r="${sc}" fill="#000" stroke="#f2efe9" stroke-width="1"/>`;
+ const lx=X(0)+3*sc*.75,ly=Y(0)-3*sc*.75;
+ h+=`<text x="${X(0)}" y="${Y(-1)+18}" text-anchor="middle">horizon</text><text x="${lx+6}" y="${ly-4}">innermost orbit, 3 rₛ</text>`;
+ h+=`<text x="${X(-15.5)}" y="${Y(BC)-8}" style="fill:#9db8ff">critical ray, b = 2.6 rₛ: circles the photon sphere</text>`;
+ h+=`<text x="${X(-15.5)}" y="${Hd-10}">yellow escape · grey fall in</text>`;s.innerHTML=h;}
+function drawTd(){const s=$('#tdil'),Wd=s.clientWidth,Hd=s.clientHeight;if(!Wd)return;
+ const L=40,Rm=16,T=14,B=34,iw=Wd-L-Rm,ih=Hd-T-B,r0=1.01,r1=60,ymax=8;
+ const X=r=>L+Math.log(r/r0)/Math.log(r1/r0)*iw,Y=f=>T+ih-(Math.min(f,ymax)-1)/(ymax-1)*ih;
+ let d='';for(let i=0;i<=300;i++){const r=r0*Math.pow(r1/r0,i/300);d+=(i?'L':'M')+X(r).toFixed(1)+','+Y(1/Math.sqrt(1-1/r)).toFixed(1);}
+ let h=`<line x1="${L}" x2="${L+iw}" y1="${T+ih}" y2="${T+ih}" stroke="#3a3744"/><line x1="${L}" x2="${L}" y1="${T}" y2="${T+ih}" stroke="#3a3744"/>`;
+ [1.5,3,10,30].forEach(r=>{h+=`<line x1="${X(r)}" x2="${X(r)}" y1="${T+ih}" y2="${T+ih+5}" stroke="#3a3744"/><text x="${X(r)}" y="${T+ih+20}" text-anchor="middle">${r} rₛ</text>`;});
+ [2,4,6,8].forEach(f=>{h+=`<text x="${L-8}" y="${Y(f)+4}" text-anchor="end">${f}×</text>`;});
+ h+=`<path d="${d}" fill="none" stroke="#ffd8a8" stroke-width="2"/>`;
+ const r=st.r,f=1/Math.sqrt(1-1/r),px=X(Math.max(r0,Math.min(r1,r))),py=Y(f),right=px>L+iw*.6;
+ h+=`<circle cx="${px}" cy="${py}" r="6" fill="#9db8ff"/><text x="${px+(right?-10:10)}" y="${Math.max(T+12,py-10)}" text-anchor="${right?'end':'start'}" style="fill:#f2efe9">you: ${f<10?f.toFixed(2):f.toFixed(1)}×</text>`;
+ s.innerHTML=h;}
+const ro2=new ResizeObserver(()=>{drawFan();drawTd();});ro2.observe($('#fan'));ro2.observe($('#tdil'));
+readouts();requestAnimationFrame(draw);
+}
+</script>
+</body></html>

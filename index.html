@@ -134,7 +134,7 @@ vec3 stars(vec3 d){vec3 c=vec3(0.);
 vec3 grid(vec3 d){float lat=asin(clamp(d.y,-1.,1.)),lon=atan(d.z,d.x);vec2 g=vec2(lon,lat)/.17453;vec2 f=abs(fract(g)-.5);
  float ln=smoothstep(.44,.5,max(f.x,f.y));float ch=mod(floor(g.x)+floor(g.y),2.);
  vec3 base=lat>0.?mix(vec3(.05,.07,.14),vec3(.09,.12,.22),ch):mix(vec3(.14,.07,.04),vec3(.22,.12,.06),ch);
- return base+ln*vec3(.45,.5,.6);}
+ return (base+ln*vec3(.45,.5,.6))*.42;}
 vec3 photo(vec3 d){vec3 s=stars(d)*.7;float z=dot(d,uF);if(z<=0.)return s;
  vec2 p=vec2(dot(d,uR),dot(d,uU))/z;vec2 uv=vec2(p.x/(uPH*uAsp),p.y/uPH)*.5+.5;
  if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.)return s;return pow(texture2D(uPhoto,vec2(uv.x,1.-uv.y)).rgb,vec3(2.2))*.9;}
@@ -209,7 +209,9 @@ const ro=new ResizeObserver(size);ro.observe(stage);size();
 const bbG=T=>{const l=.55,x=Math.min(14388/(l*T),80);return 1/(l**5*(Math.exp(x)-1));};
 const norm=(a)=>{const l=Math.hypot(...a);return a.map(v=>v/l);},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 function camera(){const cp=Math.cos(st.pitch),cam=[st.r*cp*Math.sin(st.yaw),st.r*Math.sin(st.pitch),st.r*cp*Math.cos(st.yaw)];
- const F=norm(cam.map(v=>-v)),R=norm(cross(F,[0,1,0])),Up=cross(R,F);return {cam,F,R,Up};}
+ const F0=norm(cam.map(v=>-v)),R0=norm(cross(F0,[0,1,0])),Up=cross(R0,F0),a=lookAway();
+ const F=F0.map((v,i)=>v*Math.cos(a)+R0[i]*Math.sin(a)),R=R0.map((v,i)=>v*Math.cos(a)-F0[i]*Math.sin(a));return {cam,F,R,Up};}
+const lookAway=()=>st.r<4?Math.min(2.15,2.15*Math.pow((4-st.r)/(4-R_MIN),.8)):0;
 let t0=performance.now(),last=t0,tDisk=0,frames=0,acc=0;
 function draw(now){const dt=Math.min(.1,(now-last)/1000);last=now;
  if(st.spin)tDisk+=dt*6;
@@ -236,7 +238,7 @@ function readouts(){const M=MASSES[st.m][1],rs=RS_SUN*M,r=st.r,f=1/Math.sqrt(1-1
  const sa=2.598076/r*Math.sqrt(1-1/r),al=r>=1.5?Math.asin(Math.min(1,sa)):Math.PI-Math.asin(Math.min(1,sa)),frac=(1-Math.cos(al))/2;
  const tid=C*C*2/(rs*rs*r*r*r)/G0,vesc=1/Math.sqrt(r),Tisco=46.17*rs/C;
  $('#dOut').textContent=`${r.toFixed(r<3?3:1)} rₛ · ${fmtLen(r*rs)}`;
- $('#tagName').textContent=MASSES[st.m][2];$('#tagSub').textContent=`Hovering at ${r.toFixed(r<3?3:1)} rₛ · ${(2*al*180/Math.PI).toFixed(1)}° shadow`;
+ $('#tagName').textContent=MASSES[st.m][2];const la=lookAway()*180/Math.PI;$('#tagSub').textContent=`Hovering at ${r.toFixed(r<3?3:1)} rₛ · ${(2*al*180/Math.PI).toFixed(1)}° shadow`+(la>3?` · looking ${la.toFixed(0)}° away from the hole`:'');
  $('#dil').innerHTML=`1 hour here = ${f<10?f.toFixed(3):f.toFixed(1)} h<small>passes for someone far away. Light you send out arrives redshifted by z = ${sci(f-1)}.</small>`;
  $('#figs').innerHTML=fig('Event horizon radius',fmtLen(rs),`rₛ = 2GM/c², ${sci(M)} M☉`)+fig('Shadow on your sky',(2*al*180/Math.PI).toFixed(1)+'° across',`${(frac*100).toFixed(frac<.01?2:1)}% of the whole sky`)+
   fig('Escape speed here',(vesc*100).toFixed(1)+'% of c','c·√(rₛ/r)')+fig('Tidal stretch on you',sci(tid)+' g','head to feet, 2 m tall')+
@@ -287,8 +289,7 @@ function drawFan(){const s=$('#fan'),Wd=s.clientWidth,Hd=s.clientHeight;if(!Wd)r
  h+=`<circle cx="${X(0)}" cy="${Y(0)}" r="${sc}" fill="#000" stroke="#f2efe9" stroke-width="1"/>`;
  const lx=X(0)+3*sc*.75,ly=Y(0)-3*sc*.75;
  h+=`<text x="${X(0)}" y="${Y(-1)+18}" text-anchor="middle">horizon</text><text x="${lx+6}" y="${ly-4}">innermost orbit, 3 rₛ</text>`;
- h+=`<text x="${X(-15.5)}" y="${Y(BC)-8}" style="fill:#9db8ff">critical ray, b = 2.6 rₛ: circles the photon sphere</text>`;
- h+=`<text x="${X(-15.5)}" y="${Hd-10}">yellow escape · grey fall in</text>`;s.innerHTML=h;}
+ h+=`<text x="12" y="${Hd-10}">yellow escape · grey fall in · <tspan style="fill:#9db8ff">blue skim the photon sphere, b = 2.6 rₛ</tspan></text>`;s.innerHTML=h;}
 function drawTd(){const s=$('#tdil'),Wd=s.clientWidth,Hd=s.clientHeight;if(!Wd)return;
  const L=40,Rm=16,T=14,B=34,iw=Wd-L-Rm,ih=Hd-T-B,r0=1.01,r1=60,ymax=8;
  const X=r=>L+Math.log(r/r0)/Math.log(r1/r0)*iw,Y=f=>T+ih-(Math.min(f,ymax)-1)/(ymax-1)*ih;

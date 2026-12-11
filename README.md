@@ -27,13 +27,6 @@ A black hole ray-traced live in your browser. For every pixel, the GPU sends a l
 
 Model limits: the black hole doesn't spin (real ones do, which makes the shadow slightly lopsided), the disk is infinitely thin, and your photo sits on a screen far behind the hole.
 
-## Built with Claude
-
-I built this with **Claude Code** (Claude Opus 5.5) in one afternoon, as my second build for the IIT Delhi Claude Builders' Club mini-hackathon. Before writing any shader, Claude checked the light-bending integrator numerically in Node. It then used **Claude in Chrome** to look at the live render and fix what it saw:
-- dialled back an over-exposed first version;
-- noticed that looking straight at the hole from 1.15 rₛ is (correctly) a completely black screen, so the camera now turns outward during the descent;
-- measured the shadow on screen against the formula.
-
 ## Run locally
 
 One self-contained `index.html` using WebGL, with no libraries. Open it in a browser, or run `python3 -m http.server`.
